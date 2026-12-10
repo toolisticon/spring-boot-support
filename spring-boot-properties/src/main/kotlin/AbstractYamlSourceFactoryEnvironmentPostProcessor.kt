@@ -28,7 +28,9 @@ import kotlin.jvm.JvmRecord
  * environment. Appending them gives existing application property sources higher precedence, so application
  * configuration can override library defaults. The source is enabled by default and can be disabled with
  * `io.toolisticon.spring.properties.<source-name>.enabled=false`, where `<source-name>` is
- * [YamlPropertySource.name].
+ * [YamlPropertySource.name]. A subclass can override [getPropertyCondition] to load the source only when an existing
+ * environment property matches. This condition is evaluated before the YAML source is loaded, so the condition
+ * property must come from application configuration or an earlier property source.
  *
  * An unreadable YAML resource fails startup with an [IllegalStateException]. Use
  * [YamlPropertySourceFactory] instead when defaults are local to a configuration class and do not need to influence
@@ -50,7 +52,7 @@ abstract class AbstractYamlSourceFactoryEnvironmentPostProcessor : EnvironmentPo
    * The property source name is used both to name the loaded Spring property source and to derive its enablement key.
    * Every source produced by [YamlPropertySourceLoader] is added with `addLast`, preserving application properties as
    * higher-precedence overrides. This template method is final; subclasses customize it only through
-   * [getYamlPropertySource].
+   * [getYamlPropertySource] and, optionally, [getPropertyCondition].
    *
    * @param environment the mutable application environment being prepared
    * @param application the Spring application that is being prepared
@@ -61,6 +63,9 @@ abstract class AbstractYamlSourceFactoryEnvironmentPostProcessor : EnvironmentPo
     val yamlPropertySource = getYamlPropertySource()
     val propertySourceName = yamlPropertySource.name
     if (!environment.getProperty<Boolean>("io.toolisticon.spring.properties.$propertySourceName.enabled", true)) {
+      return
+    }
+    if (!matches(getPropertyCondition(), environment)) {
       return
     }
     try {
@@ -84,6 +89,58 @@ abstract class AbstractYamlSourceFactoryEnvironmentPostProcessor : EnvironmentPo
    * @return the YAML source definition for this processor
    */
   protected abstract fun getYamlPropertySource(): YamlPropertySource
+
+  /**
+   * Returns the property condition that controls whether this processor loads its YAML source.
+   *
+   * The default is unconditional loading. Override this when migrating defaults from a configuration guarded by
+   * `@ConditionalOnProperty` and use the same property name and matching settings to preserve its behavior.
+   *
+   * @return the condition to evaluate, or `null` to load the source unconditionally
+   */
+  protected open fun getPropertyCondition(): PropertyCondition? = null
+
+  private fun matches(condition: PropertyCondition?, environment: ConfigurableEnvironment): Boolean {
+    if (condition == null) {
+      return true
+    }
+
+    val value = environment.getProperty(condition.name) ?: return condition.matchIfMissing
+    return if (condition.havingValue.isNotEmpty()) {
+      condition.havingValue.equals(value, ignoreCase = true)
+    } else {
+      !value.equals("false", ignoreCase = true)
+    }
+  }
+}
+
+/**
+ * Defines when an environment post-processor should load its YAML property source.
+ *
+ * Matching follows `@ConditionalOnProperty`: a non-empty [havingValue] must equal the environment value ignoring
+ * case. When [havingValue] is empty, every value except `false` matches. A missing property is controlled by
+ * [matchIfMissing].
+ *
+ * @property name the complete environment property name to inspect
+ * @property havingValue the expected value, or an empty string to match every value except `false`
+ * @property matchIfMissing whether a missing property should match
+ */
+@JvmRecord
+data class PropertyCondition(
+  val name: String,
+  val havingValue: String,
+  val matchIfMissing: Boolean
+) {
+
+  init {
+    require(name.isNotBlank()) { "Property condition name must not be blank" }
+  }
+
+  /** Creates a condition with the default `@ConditionalOnProperty` matching settings. */
+  constructor(name: String) : this(name, "", false)
+
+  /** Creates a condition that requires the given value and does not match a missing property. */
+  constructor(name: String, havingValue: String) : this(name, havingValue, false)
 }
 
 /**
