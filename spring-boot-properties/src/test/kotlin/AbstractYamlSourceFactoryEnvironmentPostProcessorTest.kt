@@ -47,6 +47,76 @@ class AbstractYamlSourceFactoryEnvironmentPostProcessorTest {
   }
 
   @Test
+  fun `loads defaults when the property condition has the required value`() {
+    val environment = MockEnvironment()
+      .withProperty("test.feature", "ENABLED")
+
+    TestEnvironmentPostProcessor(defaultSource(), PropertyCondition("test.feature", "enabled"))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isEqualTo("default-foo")
+  }
+
+  @Test
+  fun `does not load defaults when the property condition has a different value`() {
+    val source = defaultSource()
+    val environment = MockEnvironment()
+      .withProperty("test.feature", "disabled")
+
+    TestEnvironmentPostProcessor(source, PropertyCondition("test.feature", "enabled"))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isNull()
+    assertThat(environment.propertySources.contains(source.name)).isFalse()
+  }
+
+  @Test
+  fun `does not load defaults for a missing condition property by default`() {
+    val source = defaultSource()
+    val environment = MockEnvironment()
+
+    TestEnvironmentPostProcessor(source, PropertyCondition("test.feature"))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isNull()
+    assertThat(environment.propertySources.contains(source.name)).isFalse()
+  }
+
+  @Test
+  fun `loads defaults for a missing condition property when configured to do so`() {
+    val environment = MockEnvironment()
+
+    TestEnvironmentPostProcessor(defaultSource(), PropertyCondition("test.feature", "enabled", true))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isEqualTo("default-foo")
+  }
+
+  @Test
+  fun `loads defaults for a non-false value when no required value is configured`() {
+    val environment = MockEnvironment()
+      .withProperty("test.feature", "custom")
+
+    TestEnvironmentPostProcessor(defaultSource(), PropertyCondition("test.feature"))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isEqualTo("default-foo")
+  }
+
+  @Test
+  fun `does not load defaults for false when no required value is configured`() {
+    val source = defaultSource()
+    val environment = MockEnvironment()
+      .withProperty("test.feature", "FALSE")
+
+    TestEnvironmentPostProcessor(source, PropertyCondition("test.feature"))
+      .postProcessEnvironment(environment, SpringApplication())
+
+    assertThat(environment.getProperty("test.foo")).isNull()
+    assertThat(environment.propertySources.contains(source.name)).isFalse()
+  }
+
+  @Test
   fun `fails with an explanatory error when the YAML resource cannot be loaded`() {
     val source = YamlPropertySource("missingDefaults", "missing-defaults.yaml")
     val environment = MockEnvironment()
@@ -85,9 +155,12 @@ class AbstractYamlSourceFactoryEnvironmentPostProcessorTest {
   private fun defaultSource() = YamlPropertySource("testDefaults", "environment-post-processor-defaults.yaml")
 
   private class TestEnvironmentPostProcessor(
-    private val source: YamlPropertySource
+    private val source: YamlPropertySource,
+    private val condition: PropertyCondition? = null
   ) : AbstractYamlSourceFactoryEnvironmentPostProcessor() {
 
     override fun getYamlPropertySource(): YamlPropertySource = source
+
+    override fun getPropertyCondition(): PropertyCondition? = condition
   }
 }

@@ -150,6 +150,32 @@ class MyDefaultsEnvironmentPostProcessor : AbstractYamlSourceFactoryEnvironmentP
 }
 ```
 
+When the YAML defaults previously belonged to a configuration guarded by `@ConditionalOnProperty`, apply the same
+condition to the processor. This prevents the defaults from entering the environment when that configuration is
+inactive:
+
+```kotlin
+package com.example.mystarter
+
+import io.toolisticon.spring.properties.AbstractYamlSourceFactoryEnvironmentPostProcessor
+import io.toolisticon.spring.properties.PropertyCondition
+import io.toolisticon.spring.properties.YamlPropertySource
+
+class MyDefaultsEnvironmentPostProcessor : AbstractYamlSourceFactoryEnvironmentPostProcessor() {
+
+  protected override fun getYamlPropertySource(): YamlPropertySource = YamlPropertySource(
+    name = "myStarterDefaults",
+    resourceLocation = "META-INF/my-starter-defaults.yaml"
+  )
+
+  protected override fun getPropertyCondition(): PropertyCondition = PropertyCondition(
+    name = "my-starter.enabled",
+    havingValue = "true",
+    matchIfMissing = false
+  )
+}
+```
+
 To override the default order, provide it as the third `YamlPropertySource` argument:
 
 ```kotlin
